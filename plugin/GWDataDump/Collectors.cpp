@@ -7,6 +7,7 @@
 #include <GWCA/Constants/Skills.h>
 #include <GWCA/Context/AccountContext.h>
 #include <GWCA/Context/CharContext.h>
+#include <GWCA/Context/GameContext.h>
 #include <GWCA/Context/GuildContext.h>
 #include <GWCA/Context/TradeContext.h>
 #include <GWCA/Context/WorldContext.h>
@@ -777,7 +778,8 @@ void WriteTradePlayer(JsonWriter& w, const char* key, const GW::TradePlayer& pla
 
 bool CollectTrade(DumpJob& job, std::string& error)
 {
-    const auto* trade = GW::GetTradeContext();
+    const auto* game = GW::GetGameContext();
+    const auto* trade = game ? game->trade : nullptr;
     if (!trade) {
         error = "Handelsdaten nicht geladen.";
         return false;
