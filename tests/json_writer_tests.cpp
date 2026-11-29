@@ -86,6 +86,27 @@ int main()
         ExpectTrue("closed object is complete", w.Complete());
     }
 
+    {
+        gwdd::JsonWriter w(false);
+        w.BeginObject().FieldU32OrNull("max", 0xFFFFFFFFu).FieldU32OrNull("val", 7).FieldStringOrNull("a", "").FieldStringOrNull("b", "x").EndObject();
+        Expect("sentinel and empty become null", w.str(), R"({"max":null,"val":7,"a":null,"b":"x"})");
+    }
+    {
+        const char16_t enc[] = {0x8102, 0x5C3E, 0x0001, 0};
+        Expect("encoded string key", gwdd::EncodedStringKey(enc, 16), "81025C3E0001");
+        Expect("encoded string key max_len", gwdd::EncodedStringKey(enc, 1), "8102");
+        Expect("encoded string key null", gwdd::EncodedStringKey(static_cast<const char16_t*>(nullptr), 4), "");
+    }
+    {
+        const uint32_t words[] = {0x5u, 0x80000000u};
+        const auto ids = gwdd::SetBitIndices(words, 2);
+        std::string joined;
+        for (const auto id : ids) {
+            joined += std::to_string(id) + ",";
+        }
+        Expect("set bit indices", joined, "0,2,63,");
+    }
+
     if (failures) {
         std::printf("%d test(s) failed\n", failures);
         return EXIT_FAILURE;

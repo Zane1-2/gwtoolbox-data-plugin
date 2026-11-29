@@ -3,7 +3,11 @@
 #include <ToolboxUIPlugin.h>
 #include <IconsFontAwesome5.h>
 
+#include "DumpJob.h"
+
 #include <filesystem>
+#include <list>
+#include <memory>
 #include <string>
 
 // Read-only plugin: writes snapshots of game data as JSON files.
@@ -18,16 +22,22 @@ public:
 
     void Initialize(ImGuiContext* ctx, ImGuiAllocFns allocator_fns, HMODULE toolbox_dll) override;
     void SignalTerminate() override;
-    bool CanTerminate() override { return true; }
+    bool CanTerminate() override;
     void LoadSettings(const wchar_t* folder) override;
     void SaveSettings(const wchar_t* folder) override;
     void DrawSettings() override;
+    void Update(float delta) override;
     void Draw(IDirect3DDevice9* device) override;
 
-    void DumpCategory(const std::wstring& category);
+    void RequestDump(const std::string& category);
 
 private:
+    void StartJob(const std::string& category);
+    void Report(const std::string& message);
+
     std::filesystem::path dump_folder;
+    std::list<std::unique_ptr<gwdd::DumpJob>> jobs;
     std::string last_status = "Noch kein Dump erstellt.";
     bool pretty_json = true;
+    bool terminating = false;
 };
