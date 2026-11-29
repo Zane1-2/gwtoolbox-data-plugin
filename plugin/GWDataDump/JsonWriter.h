@@ -103,6 +103,20 @@ public:
         }
     }
 
+    // Guild Wars uses 0xFFFFFFFF as "no value"; emit null for it.
+    JsonWriter& FieldU32OrNull(std::string_view key, uint32_t value)
+    {
+        Key(key);
+        return value == 0xFFFFFFFFu ? Null() : UInt(value);
+    }
+
+    // Emits null for an empty string, otherwise the string.
+    JsonWriter& FieldStringOrNull(std::string_view key, std::string_view value)
+    {
+        Key(key);
+        return value.empty() ? Null() : String(value);
+    }
+
     [[nodiscard]] bool Complete() const { return stack_.empty() && !out_.empty(); }
     [[nodiscard]] const std::string& str() const { return out_; }
 
@@ -190,5 +204,37 @@ private:
     bool pretty_;
     bool after_key_ = false;
 };
+
+// Stable key for an encoded game string: the hex of its UTF-16 code units.
+template <typename CharT>
+std::string EncodedStringKey(const CharT* text, size_t max_len)
+{
+    std::string key;
+    if (!text) {
+        return key;
+    }
+    for (size_t i = 0; i < max_len && text[i]; i++) {
+        char buffer[8];
+        std::snprintf(buffer, sizeof(buffer), "%04X", static_cast<unsigned>(static_cast<uint16_t>(text[i])));
+        key += buffer;
+    }
+    return key;
+}
+
+// Lists the set bit indices of a bitfield made of 32-bit words.
+template <typename ArrayLike>
+std::vector<uint32_t> SetBitIndices(const ArrayLike& words, uint32_t word_count)
+{
+    std::vector<uint32_t> ids;
+    for (uint32_t word_index = 0; word_index < word_count; word_index++) {
+        const uint32_t word = words[word_index];
+        for (uint32_t bit = 0; bit < 32; bit++) {
+            if (word & (1u << bit)) {
+                ids.push_back(word_index * 32 + bit);
+            }
+        }
+    }
+    return ids;
+}
 
 } // namespace gwdd
