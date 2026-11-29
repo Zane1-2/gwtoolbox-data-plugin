@@ -1,0 +1,110 @@
+name: Build plugin
+
+# Builds GWDataDump.dll on a Windows runner against the GWToolboxpp commit
+# pinned in .github/pins.env, mirroring GWToolboxpp's own CI (vcpkg preset, Win32).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run JSON writer tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -Iplugin/GWDataDump tests/json_writer_tests.cpp -o json_writer_tests
+          ./json_writer_tests
+
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load upstream pins
+        shell: bash
+        run: grep -E '^[A-Z0-9_]+=' .github/pins.env >> "$GITHUB_ENV"
+
+      - name: Checkout GWToolboxpp (pinned commit)
+        shell: bash
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/gwdevhub/GWToolboxpp.git GWToolboxpp
+          cd GWToolboxpp
+          git checkout "$GWTOOLBOX_COMMIT"
+
+      - name: Inject plugin into the GWToolboxpp tree
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse plugin/GWDataDump GWToolboxpp/plugins/GWDataDump
+          Add-Content GWToolboxpp/cmake/gwtoolboxdll_plugins.cmake "`nadd_tb_plugin(GWDataDump)"
+
+      - name: Cache vcpkg toolchain
+        id: cache-vcpkg-tool
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg
+          key: vcpkg-tool-${{ runner.os }}-${{ env.VCPKG_COMMIT }}
+
+      - name: Install vcpkg
+        if: steps.cache-vcpkg-tool.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git
+          cd vcpkg
+          git checkout "$VCPKG_COMMIT"
+          ./bootstrap-vcpkg.bat
+
+      - name: Set VCPKG_ROOT
+        shell: pwsh
+        run: echo "VCPKG_ROOT=${{ github.workspace }}\vcpkg" >> $env:GITHUB_ENV
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/vcpkg-bincache
+          key: vcpkg-bin-${{ runner.os }}-${{ env.VCPKG_COMMIT }}-${{ hashFiles('GWToolboxpp/vcpkg.json', 'GWToolboxpp/vcpkg-configuration.json', 'GWToolboxpp/vcpkg-overlays/**') }}
+
+      - name: Restore FetchContent cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/GWToolboxpp/build/_deps
+          key: deps-${{ runner.os }}-${{ env.GWTOOLBOX_COMMIT }}-${{ hashFiles('GWToolboxpp/cmake/*.cmake') }}
+
+      - name: Configure CMake (vcpkg preset, Win32)
+        shell: bash
+        working-directory: GWToolboxpp
+        run: cmake . --preset=vcpkg -DGWTOOLBOX_BUILD_EXAMPLE_PLUGIN=OFF
+        env:
+          VCPKG_BINARY_SOURCES: "clear;files,${{ github.workspace }}/vcpkg-bincache,readwrite"
+
+      - name: Build GWDataDump
+        shell: bash
+        working-directory: GWToolboxpp
+        run: cmake --build build --config RelWithDebInfo --target GWDataDump
+
+      - name: Collect artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Get-ChildItem -Recurse GWToolboxpp/bin -Include GWDataDump.dll, GWDataDump.pdb |
+            Copy-Item -Destination out
+          Get-ChildItem out
+
+      - name: Upload GWDataDump.dll
+        uses: actions/upload-artifact@v4
+        with:
+          name: GWDataDump-tb${{ env.GWTOOLBOX_RELEASE }}
+          path: out/
+          if-no-files-found: error
